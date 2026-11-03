@@ -22,6 +22,7 @@ Release APK/AAB builds require the existing private upload key through gitignore
 
 ## Design and release notes
 
+- [Launch detection fix: custom-rendered windows and dropped events](docs/FIX_APP_LAUNCH_DETECTION.md)
 - [Prioritized audit and official compatibility/policy references](docs/MODERNIZATION.md)
 - [Blocking, timing, migration and offline-data contracts](docs/ARCHITECTURE.md)
 - [Build/test results, known gaps and manual test matrix](docs/TESTING.md)

@@ -1,4 +1,6 @@
-> Latest release QA: 80 unit tests, 18 API 36 tests and 12 supported API 23 tests pass; debug/release lint has zero errors and 64 existing warnings. Signed R8 runtime, retained-data release update, signature, bundle and alignment checks pass. See [29 October fixes, evidence and remaining Play checks](QA_2026_10_29.md).
+> Latest launch-detection fix, 3 November: 80 unit tests, 21 API 36 tests and 12 supported API 23 tests pass; debug/release lint has zero errors and 64 existing warnings. See [event-delivery diagnosis, minimal fix and OEM retest steps](FIX_APP_LAUNCH_DETECTION.md). No UI, permission-flow or Room changes.
+
+> Previous release QA: 80 unit tests, 18 API 36 tests and 12 supported API 23 tests passed. Signed R8 runtime and retained-data release update evidence is recorded in [29 October QA](QA_2026_10_29.md); those artifacts predate the launch-detection fix.
 
 > Play updates/reviews and SDK fake coverage are described in [Play engagement validation](FOLLOWUP_PLAY_ENGAGEMENT.md).
 

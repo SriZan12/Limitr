@@ -2,6 +2,7 @@ package com.khadka.limitr
 
 import android.Manifest
 import android.app.UiAutomation
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -11,6 +12,8 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.inspector.WindowInspector
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.widget.TextView
 import android.widget.Button
 import androidx.core.content.ContextCompat
@@ -31,12 +34,51 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 29)
 class AccessibilityCompatibilityTest {
-    @Test fun blockedLaunchGoesHomeWithFullDisplayOverlayAndSupportsExitReconnectAndExpiry() = runBlocking {
+    @Test fun blockedLaunchGoesHomeWithFullDisplayOverlayAndSupportsExitReconnectAndExpiry() =
+        checkBlocking(LaunchFixtureActivity::class.java.name)
+
+    @Test fun gameStyleWindowBlocksAndLaterActivityLaunchesStillBlock() =
+        checkBlocking(GameLaunchFixtureActivity::class.java.name)
+
+    @Test fun rapidOtherPackageEventMustNotReplaceTheBlockedLaunch() =
+        checkBlocking(LaunchFixtureActivity::class.java.name, interfereWithFirstLaunch = true)
+
+    @Test fun gameWindowEventsSurviveAnInterveningPackageEvent() =
+        checkBlocking(GameLaunchFixtureActivity::class.java.name, interfereWithFirstLaunch = true)
+
+    private fun checkBlocking(initialFixture: String, interfereWithFirstLaunch: Boolean = false) = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("accessibilityChecks") == "true")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         // Default UiAutomation suppresses other accessibility services, invalidating this test.
         val automation = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
         val context = instrumentation.targetContext
+        val target = instrumentation.context.packageName
+        val originalAutomationInfo = automation.serviceInfo
+        val observedEvents = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val interfered = java.util.concurrent.atomic.AtomicBoolean(false)
+        automation.serviceInfo = automation.serviceInfo.apply {
+            eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            flags = flags or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+            notificationTimeout = 0
+        }
+        automation.setOnAccessibilityEventListener { event ->
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                synchronized(observedEvents) {
+                    if (observedEvents.size == 64) observedEvents.removeAt(0)
+                    observedEvents.add("${event.packageName}/${event.className} window=${event.windowId} time=${event.eventTime} changes=${event.contentChangeTypes}")
+                }
+                // A second package's transient event arrives while Android is delaying the launch
+                // event. Exercise the real system event queue, not a mock of our callback.
+                if (interfereWithFirstLaunch && event.packageName?.toString() == target &&
+                    interfered.compareAndSet(false, true)) {
+                    context.getSystemService(AccessibilityManager::class.java).sendAccessibilityEvent(
+                        AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
+                            packageName = context.packageName
+                            className = "android.widget.PopupWindow"
+                        })
+                }
+            }
+        }
         val resolver = context.contentResolver
         val services = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
         val enabled = Settings.Secure.getString(resolver, Settings.Secure.ACCESSIBILITY_ENABLED)
@@ -44,7 +86,6 @@ class AccessibilityCompatibilityTest {
         val hadConsent = preferences.contains("package_events_v1")
         val consent = preferences.getBoolean("package_events_v1", false)
         val entry = EntryPointAccessors.fromApplication(context, TestSessions::class.java)
-        val target = instrumentation.context.packageName
         val component = ComponentName(context, AppLaunchDetector::class.java).flattenToString()
         val homePackage = checkNotNull(context.packageManager.resolveActivity(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY
@@ -68,8 +109,12 @@ class AccessibilityCompatibilityTest {
         }
         fun await(message: String, condition: () -> Boolean) {
             val deadline = SystemClock.elapsedRealtime() + 25_000
-            while (!condition() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
-            assertTrue(message, condition())
+            var satisfied = condition()
+            while (!satisfied && SystemClock.elapsedRealtime() < deadline) {
+                SystemClock.sleep(100)
+                satisfied = condition()
+            }
+            assertTrue("$message; status=${EnforcementStatus.state.value}; events=${synchronized(observedEvents) { observedEvents.takeLast(20) }}", satisfied)
         }
         fun activities(): String = ParcelFileDescriptor.AutoCloseInputStream(
                 automation.executeShellCommand("dumpsys activity activities")
@@ -79,7 +124,7 @@ class AccessibilityCompatibilityTest {
                 it.contains("topResumedActivity") || it.contains("mResumedActivity")
             }.any { line -> line.contains("$homePackage/") }
         }
-        fun launchFixture(activity: String = LaunchFixtureActivity::class.java.name) {
+        fun launchFixture(activity: String = initialFixture) {
             context.startActivity(Intent().setComponent(ComponentName(target, activity))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
         }
@@ -103,10 +148,16 @@ class AccessibilityCompatibilityTest {
             await("Accessibility service did not connect") {
                 EnforcementStatus.state.value == Enforcement.WAITING_FOR_APP || EnforcementStatus.state.value == Enforcement.CONNECTED
             }
+            val info = context.getSystemService(AccessibilityManager::class.java)
+                .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                .single { ComponentName.unflattenFromString(it.id) == ComponentName.unflattenFromString(component) }
+            assertEquals("Detection must not gain screen-content access", 0, info.capabilities)
+            assertEquals(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, info.eventTypes)
             // Leave enough time for a cold external Activity launch on a slow emulator.
             entry.repository().timer(target, "Launch fixture", 180_000, false)
             entry.coordinator().refresh()
             launchFixture()
+            if (interfereWithFirstLaunch) await("Fixture did not inject the following package event") { interfered.get() }
             await("External app launch was not blocked") { overlays().isNotEmpty() }
             await("Blocked app remained foreground instead of returning Home") { homeIsResumed() }
             assertEquals("Only one accessibility window should be attached", 1, overlays().size)
@@ -128,6 +179,9 @@ class AccessibilityCompatibilityTest {
             launchFixture(NextLaunchFixtureActivity::class.java.name)
             await("The second Activity was not launched") { activities().contains(NextLaunchFixtureActivity::class.java.name) }
             await("A second window from the blocked package must also return Home") { overlays().size == 1 && homeIsResumed() }
+            // topResumedActivity can report Home before the game's remaining window callbacks
+            // and the Home animation finish. Start a new user action only after that transition.
+            automation.waitForIdle(500, 10_000)
             context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             await("Settings must not be covered as though it were a Home fallback") { overlays().isEmpty() }
             launchFixture()
@@ -161,6 +215,8 @@ class AccessibilityCompatibilityTest {
             assertTrue(entry.repository().all().none { it.packageName == target })
             assertTrue("Expiry must leave Home visible, not reopen the blocked app", homeIsResumed())
         } finally {
+            automation.setOnAccessibilityEventListener(null)
+            automation.serviceInfo = originalAutomationInfo
             entry.repository().all().filter { it.packageName == target }.forEach { entry.repository().cancel(it) }
             entry.coordinator().refresh()
             configure(services, enabled)
