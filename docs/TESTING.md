@@ -1,4 +1,6 @@
-> Latest launch-detection fix, 3 November: 80 unit tests, 21 API 36 tests and 12 supported API 23 tests pass; debug/release lint has zero errors and 64 existing warnings. See [event-delivery diagnosis, minimal fix and OEM retest steps](FIX_APP_LAUNCH_DETECTION.md). No UI, permission-flow or Room changes.
+> Latest service/overlay recovery, 5 November: 94 unit tests, 22 API 36 tests and 12 supported API 23 tests pass; lint has zero errors and 64 existing warnings. Signed code 14 passes repeated landscape-game blocking, automatic stock-Android rebind after a controlled kill, and a local signed retained-data update. See [diagnosis, failed attempts, validation and Redmi retest steps](FIX_HYPEROS_SERVICE_RECOVERY.md). The physical Redmi termination cause remains unconfirmed. Layout and Room schema are unchanged; the existing recovery button and missing-icon fallback are the only UI state changes.
+
+> Previous launch-detection fix, 3 November: 80 unit tests, 21 API 36 tests and 12 supported API 23 tests pass; debug/release lint has zero errors and 64 existing warnings. See [event-delivery diagnosis, minimal fix and OEM retest steps](FIX_APP_LAUNCH_DETECTION.md). No UI, permission-flow or Room changes.
 
 > Previous release QA: 80 unit tests, 18 API 36 tests and 12 supported API 23 tests passed. Signed R8 runtime and retained-data release update evidence is recorded in [29 October QA](QA_2026_10_29.md); those artifacts predate the launch-detection fix.
 

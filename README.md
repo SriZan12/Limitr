@@ -18,10 +18,11 @@ Install Android SDK 36 and set its path in your untracked `local.properties` or 
 
 On macOS/Linux use `./gradlew`. See [executed validation and the device matrix](docs/TESTING.md) for this workspace's Gradle-cache override, constrained-memory options and observed results.
 
-Release APK/AAB builds require the existing private upload key through gitignored `keystore.properties` or environment variables; missing credentials fail the release task. R8 and resource shrinking are enabled. Version 1.3.0 uses versionCode 12. See [exact signing/build commands](docs/RELEASE.md). Never replace the signing lineage or clear app data to work around an upgrade failure.
+Release APK/AAB builds require the existing private upload key through gitignored `keystore.properties` or environment variables; missing credentials fail the release task. R8 and resource shrinking are enabled. Version 1.3.2 uses versionCode 14. See [exact signing/build commands](docs/RELEASE.md). Never replace the signing lineage or clear app data to work around an upgrade failure.
 
 ## Design and release notes
 
+- [Redmi/HyperOS report: overlay failure recovery, diagnostics and retest](docs/FIX_HYPEROS_SERVICE_RECOVERY.md)
 - [Launch detection fix: custom-rendered windows and dropped events](docs/FIX_APP_LAUNCH_DETECTION.md)
 - [Prioritized audit and official compatibility/policy references](docs/MODERNIZATION.md)
 - [Blocking, timing, migration and offline-data contracts](docs/ARCHITECTURE.md)

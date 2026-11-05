@@ -15,6 +15,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import com.khadka.limitr.R
 import com.khadka.limitr.blocking.EnforcementStatus
+import com.khadka.limitr.blocking.Enforcement
 import com.khadka.limitr.utils.Permissions.isAccessibilityEnabled
 
 /** DialogFragment keeps the original popup flow intact across Activity recreation. */
@@ -93,7 +94,11 @@ class PermissionSetupDialog : LimitrDialogFragment(R.layout.permission_layout) {
         view?.findViewById<Button>(R.id.grantAccessiblePerm)?.apply {
             val granted = requireContext().isAccessibilityEnabled() && EnforcementStatus.consent(requireContext())
             setText(if (granted) R.string.Granted else R.string.grant_permission)
-            isEnabled = !granted
+            // Android may retain the grant while reporting the service as "Not working".
+            // Keep the existing Settings route usable in that state, without a new setup step.
+            val connected = EnforcementStatus.state.value == Enforcement.CONNECTED ||
+                EnforcementStatus.state.value == Enforcement.WAITING_FOR_APP
+            isEnabled = !granted || !connected
         }
         view?.findViewById<Button>(R.id.grantUsageStateManager)?.apply {
             val granted = Permissions.isUsageStateManagerEnabled(requireContext())
