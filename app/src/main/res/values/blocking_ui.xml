@@ -1,0 +1,13 @@
+<resources>
+    <string name="starts_in">Starts in</string>
+    <string name="essential_apps_available">Essential system apps remain accessible.</string>
+    <string name="app_is_blocked">%1$s is currently blocked!</string>
+    <string name="history_count">Times blocked: %1$d</string>
+    <string name="history_date">At: %1$s</string>
+    <string name="history_interval">From: %1$s</string>
+    <string name="no_history">No blocking history yet.</string>
+    <string name="hour">Hour</string>
+    <string name="minute">Minute</string>
+    <string name="second">Second</string>
+    <string name="usage_unavailable">Usage unavailable</string>
+</resources>

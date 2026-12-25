@@ -13,3 +13,10 @@
 .externalNativeBuild
 .cxx
 local.properties
+/.work/
+/.kotlin/
+/keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pfx

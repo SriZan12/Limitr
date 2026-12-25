@@ -1,106 +1,66 @@
 package com.khadka.limitr.services.notifications
 
-import android.content.SharedPreferences
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.lifecycleScope
-import com.khadka.limitr.data.local.appdatabase.room.appblock.LimitrDao
-import com.khadka.limitr.utils.ViewUtils.getAppNameByPackageName
+import com.khadka.limitr.blocking.*
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.launch
-import timber.log.Timber
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
-
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.combine
+import java.io.IOException
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class NotificationListener : NotificationListenerService(), LifecycleOwner {
-
-    @Inject
-    lateinit var sharedPref: SharedPreferences
-
-    @Inject
-    lateinit var editor: SharedPreferences.Editor
-
-    @Inject
-    lateinit var limitrDao: LimitrDao
-    private lateinit var lifecycleRegistry: LifecycleRegistry
-
-    override fun onCreate() {
-        super.onCreate()
-
-        lifecycleRegistry = LifecycleRegistry(this)
-        lifecycleRegistry.markState(Lifecycle.State.CREATED)
-
+class NotificationListener : NotificationListenerService() {
+    @Inject lateinit var coordinator: SessionCoordinator
+    @Inject lateinit var clock: SessionClock
+    @Inject lateinit var preferences: NotificationPreferences
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var collection: Job? = null
+    private var essential = emptySet<String>()
+    private var choices: Map<String, Boolean>? = null
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        // Before API 24 these callbacks may arrive on binder threads. Confine mutable state to Main.
+        scope.launch { collectNotifications() }
     }
-
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        Timber.d("IsAppBlocked = ${sbn?.packageName}")
-        sbn.let {
-            lifecycleScope.launch {
-                if (isAppBlocked(sbn?.packageName)) {
-                    Timber.d("Notification is blocked = ${sbn?.packageName}")
-                    cancelAllNotifications()
-                }
-            }
-        }
-    }
-
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-
-    }
-
-    private suspend fun isAppBlocked(packageName: String?): Boolean =
-        suspendCoroutine { continuation ->
-            limitrDao.getBlockedApps().observeForever { blockedApps ->
-                val isAppBlocked = blockedApps.any {
-                    it.appPackage == packageName
-
-                }
-                if (isAppBlocked) {
-                    val appName = getAppNameByPackageName(this@NotificationListener, packageName!!)
-                    val notificationStatus = checkNotificationStatus(appName)
-                    if (notificationStatus) {
-                        try {
-                            continuation.resume(true)
-                            limitrDao.getBlockedApps()
-                                .removeObserver { } // To prevent the further memory leaks
-                        } catch (exception: Exception) {
-                            exception.printStackTrace()
-                            Timber.d("EXCEPTION FOR CRASHING = ${exception.message}")
-                        }
-
+    private fun collectNotifications() {
+        NotificationAccess.connectionChanged(true)
+        essential = EssentialApps.packages(this)
+        choices = null
+        collection?.cancel()
+        collection = scope.launch {
+            try {
+                combine(coordinator.state, preferences.choices) { state, selected -> state to selected }
+                    .collect { (_, selected) ->
+                        choices = selected
+                        activeNotifications?.forEach(::consider)
                     }
-                }
-            }
-            // Handling the configuration if the list is empty
-            limitrDao.getBlockedApps().value?.let { blockedApps ->
-                if (blockedApps.isEmpty()) {
-                    continuation.resume(false)
-                    limitrDao.getBlockedApps().removeObserver { }
-                }
-            }
+            } catch (_: SecurityException) { NotificationAccess.connectionChanged(false) }
+              catch (_: IOException) { choices = null }
         }
-
-    private fun checkNotificationStatus(appName: String): Boolean {
-        return sharedPref.getBoolean(appName, false)
     }
-
-
-    override fun onDestroy() {
-        super.onDestroy()
-
-        lifecycleRegistry.markState(Lifecycle.State.DESTROYED)
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        sbn ?: return
+        scope.launch { consider(sbn) }
     }
-
-
-    override fun getLifecycle(): Lifecycle {
-        return lifecycleRegistry
+    private fun consider(sbn: StatusBarNotification) {
+        val selected = choices ?: return
+        val state = coordinator.state.value
+        if (!NotificationAccess.connected.value || !state.loaded || state.error ||
+            sbn.packageName == packageName || sbn.packageName in essential || sbn.isOngoing) return
+        val session = ScheduleEvaluator.activeFor(state.sessions, sbn.packageName, clock.now()) ?: return
+        if (selected[sbn.packageName] ?: session.blockNotifications) {
+            try { cancelNotification(sbn.key) }
+            catch (_: SecurityException) { NotificationAccess.connectionChanged(false); collection?.cancel() }
+        }
     }
-
-
+    override fun onListenerDisconnected() {
+        scope.launch {
+            NotificationAccess.connectionChanged(false)
+            choices = null
+            collection?.cancel()
+        }
+        super.onListenerDisconnected()
+    }
+    override fun onDestroy() { NotificationAccess.connectionChanged(false); scope.cancel(); super.onDestroy() }
 }
